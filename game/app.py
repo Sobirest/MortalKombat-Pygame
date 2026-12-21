@@ -43,9 +43,13 @@ class App:
                     if event.key == pygame.K_F11 or (event.key == pygame.K_f and pygame.key.get_mods() & pygame.KMOD_CTRL and pygame.key.get_mods() & pygame.KMOD_META):
                         display.toggle()
                         continue
-                    if event.key in (pygame.K_f, pygame.K_l):
+                    if event.key in (pygame.K_f, pygame.K_l, pygame.K_g, pygame.K_k):
                         if event.key not in held_taunts and state == 'battle':
-                            battle.taunt(1 if event.key == pygame.K_f else 2)
+                            player = 1 if event.key in (pygame.K_f, pygame.K_g) else 2
+                            if event.key in (pygame.K_g, pygame.K_k):
+                                battle.taunt(player, magical=True)
+                            else:
+                                battle.taunt(player)
                         held_taunts.add(event.key)
                     if event.key == pygame.K_ESCAPE:
                         if state == 'battle':

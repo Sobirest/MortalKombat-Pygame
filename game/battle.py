@@ -4,6 +4,7 @@ from .characters import CHARACTERS
 from .arenas import SeasonalArena
 from .commentator import Commentator
 from .settings import WIDTH, HEIGHT
+from .magic import MagicSystem, MANA_MAX, SPELLS
 
 class Battle:
     def __init__(self, audio, background, characters):
@@ -33,12 +34,20 @@ class Battle:
                     [self.audio.sound(name) for name in character.sounds], self.audio)
             for index, character in enumerate(self.characters)
         ]
+        self.magic = MagicSystem(self.audio)
         self.round_end = None
         self.defeat_finished_at = None
 
-    def taunt(self, player):
-        if self.round_end is None:
-            self.fighters[player - 1].taunt()
+    def taunt(self, player, magical=False):
+        if self.round_end is not None or self.paused_at is not None:
+            return False
+        fighter = self.fighters[player - 1]
+        if magical and not self.magic.can_cast(fighter):
+            return False
+        started = fighter.taunt('gesture' if magical else None)
+        if started:
+            self.magic.arm(fighter)
+        return started
 
     def pause(self, now):
         self.paused_at = now
@@ -53,6 +62,7 @@ class Battle:
         if self.defeat_finished_at is not None:
             self.defeat_finished_at += elapsed
         self.commentator.resume_after(elapsed)
+        self.magic.resume_after(elapsed)
         for fighter in self.fighters:
             fighter.animation.updated += elapsed
             if fighter.voice:
@@ -68,7 +78,9 @@ class Battle:
         a.update(keys, b, active)
         active = active and a.health > 0 and b.health > 0
         b.update(keys, a, active)
+        self.magic.update(self.fighters, self.round_end is None and a.health > 0 and b.health > 0)
         if self.round_end is None and (a.health <= 0 or b.health <= 0):
+            self.magic.stop(self.fighters)
             self.round_end = pygame.time.get_ticks()
             self.loser = None if a.health <= 0 and b.health <= 0 else (0 if a.health <= 0 else 1)
             if self.loser is not None:
@@ -108,11 +120,24 @@ class Battle:
         self.commentator.draw(screen, self.arenas.transform(self.round_number), now)
         for fighter in self.fighters:
             fighter.draw(screen)
+        self.magic.draw(screen, self.fighters)
         for i, fighter in enumerate(self.fighters):
             x = 20 if i == 0 else 580
             pygame.draw.rect(screen, 'white', (x - 2, 18, 404, 34))
             pygame.draw.rect(screen, 'red', (x, 20, 400, 30))
             pygame.draw.rect(screen, 'green', (x, 20, 400 * fighter.health / fighter.character.health, 30))
+            spell = SPELLS.get(fighter.character.id)
+            if spell:
+                pygame.draw.rect(screen, (24, 40, 68), (x, 51, 400, 8))
+                mana_width = round(400 * fighter.mana / MANA_MAX)
+                pygame.draw.rect(screen, (70, 165, 255), (x, 51, mana_width, 8))
+                pygame.draw.rect(screen, (185, 218, 255), (x, 51, 400, 8), 1)
+                status = (f'{fighter.magic_cooldown:.1f} c' if fighter.magic_cooldown > 0
+                          else 'готово' if self.magic.can_cast(fighter) else 'не готово')
+                key = 'G' if i == 0 else 'K'
+                caption = f'{key}: {spell.name}  |  {int(fighter.mana)}/{int(MANA_MAX)}  |  {status}'
+                screen.blit(self.small_font.render(caption, True, 'black'), (x + 1, 111))
+                screen.blit(self.small_font.render(caption, True, 'white'), (x, 110))
             stats = self.stats[fighter.character.id]
             label = f"{fighter.character.name}: {stats['wins']} / {stats['losses']}"
             screen.blit(font.render(label, True, 'black'), (x + 2, 62))
