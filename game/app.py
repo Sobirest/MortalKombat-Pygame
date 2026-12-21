@@ -1,0 +1,145 @@
+import pygame
+from .settings import ASSETS, WIDTH, HEIGHT, FPS
+from .audio import Audio
+from .battle import Battle
+from .menu import Menu
+from .characters import CHARACTERS
+from .selection import Selection
+from .display import Display
+
+class App:
+    def run(self):
+        pygame.init()
+        display = Display()
+        screen = display.screen
+        pygame.display.set_caption('PyGame - Гриша Глеб Егор')
+        clock = pygame.time.Clock()
+        font = pygame.font.Font(None, 36)
+        menu = Menu(font)
+        try:
+            background = pygame.transform.scale(pygame.image.load(ASSETS / 'backgrounds' / 'arena.png').convert(), (WIDTH, HEIGHT))
+        except (pygame.error, OSError):
+            background = pygame.Surface((WIDTH, HEIGHT))
+            background.fill((35, 35, 45))
+        audio = Audio()
+        audio.music()
+        state, battle, winner = 'menu', None, None
+        selection = None
+        play_button = menu.play_button
+        running = True
+        held_taunts = set()
+        pause_started = 0
+        pause_selection = 0
+        pause_buttons = [pygame.Rect(370, 250 + i * 65, 260, 50) for i in range(3)]
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.VIDEORESIZE:
+                    display.resize(event.size)
+                elif event.type == pygame.KEYUP:
+                    held_taunts.discard(event.key)
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_F11 or (event.key == pygame.K_f and pygame.key.get_mods() & pygame.KMOD_CTRL and pygame.key.get_mods() & pygame.KMOD_META):
+                        display.toggle()
+                        continue
+                    if event.key in (pygame.K_f, pygame.K_l):
+                        if event.key not in held_taunts and state == 'battle':
+                            battle.taunt(1 if event.key == pygame.K_f else 2)
+                        held_taunts.add(event.key)
+                    if event.key == pygame.K_ESCAPE:
+                        if state == 'battle':
+                            pause_started = pygame.time.get_ticks()
+                            battle.pause(pause_started)
+                            pause_selection = 0
+                            audio.pause()
+                            state = 'pause'
+                        elif state == 'pause':
+                            battle.resume_after(pygame.time.get_ticks() - pause_started)
+                            audio.resume()
+                            state = 'battle'
+                        elif state == 'selection':
+                            state = 'menu'
+                        else:
+                            running = False
+                    elif state == 'pause' and event.key in (pygame.K_UP, pygame.K_DOWN):
+                        direction = -1 if event.key == pygame.K_UP else 1
+                        pause_selection = (pause_selection + direction) % len(pause_buttons)
+                    elif event.key == pygame.K_RETURN:
+                        if state in ('menu', 'winner'):
+                            selection = Selection(CHARACTERS.values())
+                            state = 'selection'
+                        elif state == 'pause':
+                            if pause_selection == 0:
+                                battle.resume_after(pygame.time.get_ticks() - pause_started)
+                                audio.resume()
+                                state = 'battle'
+                            elif pause_selection == 1:
+                                audio.stop_effects()
+                                audio.music('menu')
+                                audio.resume()
+                                battle = None
+                                state = 'menu'
+                            else:
+                                running = False
+                        elif state == 'selection' and len(selection.selected) == 2:
+                            battle = Battle(audio, background, selection.selected)
+                            audio.music('battle')
+                            state = 'battle'
+                elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
+                    event.pos = display.logical_pos(event.pos)
+                    if state == 'pause':
+                        if pause_buttons[0].collidepoint(event.pos):
+                            battle.resume_after(pygame.time.get_ticks() - pause_started)
+                            audio.resume()
+                            state = 'battle'
+                        elif pause_buttons[1].collidepoint(event.pos):
+                            audio.stop_effects()
+                            audio.music('menu')
+                            audio.resume()
+                            battle = None
+                            state = 'menu'
+                        elif pause_buttons[2].collidepoint(event.pos):
+                            running = False
+                    elif state == 'selection':
+                        result = selection.click(event.pos)
+                        if result == 'back':
+                            state = 'menu'
+                        elif result == 'start':
+                            battle = Battle(audio, background, selection.selected)
+                            audio.music('battle')
+                            state = 'battle'
+                    elif state in ('menu', 'winner') and play_button.collidepoint(event.pos):
+                        if state == 'menu':
+                            menu.draw_main(screen, event.pos, pressed=True)
+                            display.present()
+                        selection = Selection(CHARACTERS.values())
+                        state = 'selection'
+            screen.blit(background, (0, 0))
+            if state == 'battle':
+                winner = battle.update(pygame.key.get_pressed())
+                battle.draw(screen, font)
+                if winner is not None:
+                    audio.music('menu')
+                    state = 'winner'
+            elif state == 'selection':
+                selection.draw(screen, font, menu.selection_background)
+            elif state == 'pause':
+                battle.draw(screen, font)
+                overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+                overlay.fill((0, 0, 0, 190))
+                screen.blit(overlay, (0, 0))
+                title = font.render('ПАУЗА', True, 'white')
+                screen.blit(title, title.get_rect(center=(500, 200)))
+                for index, (rect, label) in enumerate(zip(pause_buttons, ('ПРОДОЛЖИТЬ', 'ГЛАВНОЕ МЕНЮ', 'ВЫХОД'))):
+                    color = (160, 62, 49) if index == pause_selection else (65, 75, 95)
+                    pygame.draw.rect(screen, color, rect, border_radius=5)
+                    Menu.centered(screen, font, label, 'white', rect.center)
+            elif state == 'winner':
+                menu.draw(screen, f'PLAYER {winner} WINS', ['PLAY AGAIN', 'ESC - quit'])
+                pygame.draw.rect(screen, 'white', play_button, 2)
+            else:
+                menu.draw_main(screen, display.logical_pos(pygame.mouse.get_pos()))
+            display.present()
+            clock.tick(FPS)
+        pygame.quit()
