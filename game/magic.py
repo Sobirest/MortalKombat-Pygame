@@ -51,6 +51,7 @@ class Projectile:
     y: float
     direction: int
     age: float = 0.0
+    arena_width: int = WIDTH
 
     def advance(self, dt, target):
         previous = self.x
@@ -63,7 +64,7 @@ class Projectile:
 
     @property
     def expired(self):
-        return self.x < -80 or self.x > WIDTH + 80 or self.age > 3.5
+        return self.x < -80 or self.x > self.arena_width + 80 or self.age > 3.5
 
     def draw(self, surface):
         x, y = round(self.x), round(self.y)
@@ -108,8 +109,9 @@ class Impact:
 
 
 class MagicSystem:
-    def __init__(self, audio):
+    def __init__(self, audio, arena_width=WIDTH, arena_height=HEIGHT):
         self.audio = audio
+        self.arena_width, self.arena_height = arena_width, arena_height
         self.sound = audio.sound('magic.wav')
         self.projectiles = []
         self.impacts = []
@@ -132,7 +134,7 @@ class MagicSystem:
         for fighter in fighters:
             fighter.magic_pending = False
 
-    def update(self, fighters, active):
+    def update(self, fighters, active, enemy=None):
         now = pygame.time.get_ticks()
         dt = max(0.0, min((now - self.last_tick) / 1000, 0.1))
         self.last_tick = now
@@ -149,7 +151,7 @@ class MagicSystem:
         survivors = []
         hits = []
         for shot in self.projectiles:
-            target = fighters[1 - shot.owner]
+            target = enemy if enemy is not None else fighters[1 - shot.owner]
             if target.health > 0 and shot.advance(dt, target):
                 hits.append((shot, target))
             elif not shot.expired:
@@ -162,7 +164,7 @@ class MagicSystem:
             target.magic_stun = max(target.magic_stun, shot.spell.stun)
             if shot.spell.knockback:
                 target.rect.x += shot.direction * shot.spell.knockback
-                target.rect.clamp_ip(pygame.Rect(0, 0, WIDTH, HEIGHT))
+                target.rect.x = max(0, min(self.arena_width - target.rect.width, target.rect.x))
             self.impacts.append(Impact(shot.x, shot.y, shot.spell.color))
         # Снаряд появляется только на кадре действия, не при нажатии клавиши.
         for i, fighter in enumerate(fighters):
@@ -174,13 +176,13 @@ class MagicSystem:
             if fighter.animation.index < 1:
                 continue
             fighter.magic_pending = False
-            if not self.can_cast(fighter) or fighters[1-i].health <= 0:
+            if not self.can_cast(fighter) or (enemy if enemy is not None else fighters[1-i]).health <= 0:
                 continue
             spell = SPELLS[fighter.character.id]
             x, y = gesture_anchor(fighter, spell)
             fighter.mana -= spell.cost
             fighter.magic_cooldown = spell.cooldown
-            self.projectiles.append(Projectile(i, spell, x, y, -1 if fighter.flip else 1))
+            self.projectiles.append(Projectile(i, spell, x, y, -1 if fighter.flip else 1, arena_width=self.arena_width))
             self.audio.play(self.sound)
 
     def draw(self, surface, fighters):

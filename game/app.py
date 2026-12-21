@@ -28,6 +28,9 @@ class App:
         play_button = menu.play_button
         running = True
         held_taunts = set()
+        boss_keys = {pygame.K_q, pygame.K_w, pygame.K_a}
+        held_boss_keys = set()
+        boss_latched = False
         pause_started = 0
         pause_selection = 0
         pause_buttons = [pygame.Rect(370, 250 + i * 65, 260, 50) for i in range(3)]
@@ -39,7 +42,12 @@ class App:
                     display.resize(event.size)
                 elif event.type == pygame.KEYUP:
                     held_taunts.discard(event.key)
+                    held_boss_keys.discard(event.key)
+                    if event.key in boss_keys:
+                        boss_latched = False
                 elif event.type == pygame.KEYDOWN:
+                    if event.key in boss_keys:
+                        held_boss_keys.add(event.key)
                     if event.key == pygame.K_F11 or (event.key == pygame.K_f and pygame.key.get_mods() & pygame.KMOD_CTRL and pygame.key.get_mods() & pygame.KMOD_META):
                         display.toggle()
                         continue
@@ -119,9 +127,18 @@ class App:
                             display.present()
                         selection = Selection(CHARACTERS.values())
                         state = 'selection'
-            screen.blit(background, (0, 0))
+            if state == 'battle' and boss_keys.issubset(held_boss_keys) and not boss_latched:
+                boss_latched = True
+                battle.summon_boss()
             if state == 'battle':
                 winner = battle.update(pygame.key.get_pressed())
+            logical_size = battle.logical_size if battle is not None and state in ('battle','pause') else (WIDTH, HEIGHT)
+            display.set_logical_size(logical_size)
+            screen = display.screen
+            dx, dy = (logical_size[0] - WIDTH)//2, (logical_size[1] - HEIGHT)//2
+            pause_buttons = [pygame.Rect(370+dx, 250+dy+i*65, 260, 50) for i in range(3)]
+            screen.blit(background, (0, 0))
+            if state == 'battle':
                 battle.draw(screen, font)
                 if winner is not None:
                     audio.music('menu')
@@ -130,11 +147,11 @@ class App:
                 selection.draw(screen, font, menu.selection_background)
             elif state == 'pause':
                 battle.draw(screen, font)
-                overlay = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+                overlay = pygame.Surface(screen.get_size(), pygame.SRCALPHA)
                 overlay.fill((0, 0, 0, 190))
                 screen.blit(overlay, (0, 0))
                 title = font.render('ПАУЗА', True, 'white')
-                screen.blit(title, title.get_rect(center=(500, 200)))
+                screen.blit(title, title.get_rect(center=(500+dx, 200+dy)))
                 for index, (rect, label) in enumerate(zip(pause_buttons, ('ПРОДОЛЖИТЬ', 'ГЛАВНОЕ МЕНЮ', 'ВЫХОД'))):
                     color = (160, 62, 49) if index == pause_selection else (65, 75, 95)
                     pygame.draw.rect(screen, color, rect, border_radius=5)

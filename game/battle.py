@@ -5,6 +5,7 @@ from .arenas import SeasonalArena
 from .commentator import Commentator
 from .settings import WIDTH, HEIGHT
 from .magic import MagicSystem, MANA_MAX, SPELLS
+from .boss import BossEncounter, BOSS_SIZE
 
 class Battle:
     def __init__(self, audio, background, characters):
@@ -22,6 +23,7 @@ class Battle:
                              if character.id not in {c.id for c in self.characters}), None)
         self.stats = {character.id: {'wins': 0, 'losses': 0, 'streak': 0, 'best': 0}
                       for character in CHARACTERS.values()}
+        self.encounter = None
         self.reset()
 
     def reset(self):
@@ -38,8 +40,28 @@ class Battle:
         self.round_end = None
         self.defeat_finished_at = None
 
+    @property
+    def logical_size(self):
+        return BOSS_SIZE if self.encounter is not None else (WIDTH, HEIGHT)
+
+    def summon_boss(self):
+        if self.encounter is not None or self.round_end is not None or self.paused_at is not None:
+            return False
+        self.reset()
+        self.commentator.update(False)
+        frame = self.commentator.frames[0] if self.commentator.frames else None
+        scale, offset = self.arenas.transform(self.round_number)
+        # Координаты того самого окна, где рисуется комментатор; учитываем масштаб сезона.
+        spawn = (round((675 * scale + offset[0]) * BOSS_SIZE[0] / WIDTH),
+                 round((401 * scale + offset[1]) * BOSS_SIZE[1] / HEIGHT + 90))
+        self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.background(self.round_number), frame, spawn)
+        self.magic = self.encounter.magic
+        return True
+
     def taunt(self, player, magical=False):
         if self.round_end is not None or self.paused_at is not None:
+            return False
+        if self.encounter is not None and self.encounter.result is not None:
             return False
         fighter = self.fighters[player - 1]
         if magical and not self.magic.can_cast(fighter):
@@ -62,7 +84,10 @@ class Battle:
         if self.defeat_finished_at is not None:
             self.defeat_finished_at += elapsed
         self.commentator.resume_after(elapsed)
-        self.magic.resume_after(elapsed)
+        if self.encounter is not None:
+            self.encounter.resume_after(elapsed)
+        else:
+            self.magic.resume_after(elapsed)
         for fighter in self.fighters:
             fighter.animation.updated += elapsed
             if fighter.voice:
@@ -72,6 +97,12 @@ class Battle:
 
     def update(self, keys):
         if self.paused_at is not None:
+            return None
+        if self.encounter is not None:
+            if self.encounter.update(keys):
+                self.encounter = None
+                self.reset()
+                self.transition_started = pygame.time.get_ticks()
             return None
         a, b = self.fighters
         active = self.round_end is None and a.health > 0 and b.health > 0
@@ -115,6 +146,9 @@ class Battle:
         return None
 
     def draw(self, screen, font):
+        if self.encounter is not None:
+            self.encounter.draw(screen)
+            return
         screen.blit(self.arenas.background(self.round_number), (0, 0))
         now = self.paused_at if self.paused_at is not None else pygame.time.get_ticks()
         self.commentator.draw(screen, self.arenas.transform(self.round_number), now)
