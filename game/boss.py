@@ -6,11 +6,12 @@ from .arena_physics import fall, supported
 from .settings import GRAVITY
 from .magic import MANA_MAX, MagicSystem, SPELLS
 from .boss_sprites import BossSprites
-from .boss_intro import BossIntro
+from .boss_intro import BossIntro, INTRO_END
+from .boss_settings import BossSettings
 
 BOSS_SIZE = (1800, 1080)
 BOSS_GROUND = BOSS_SIZE[1] - 110
-BOSS_HP = 650
+BOSS_HP = BossSettings().health
 BOSS_LINES = (
     'Ну что, вдвоём справитесь?',
     'Учебная тревога! Держите оборону!',
@@ -27,6 +28,7 @@ class Rift:
     y: int
     elapsed: float = 0.0
     fired: bool = False
+    damage: int = 28
 
     def update(self, dt, fighters):
         self.elapsed += dt
@@ -37,7 +39,7 @@ class Rift:
                 # Проверяется положение ног: от разлома можно уйти или перепрыгнуть.
                 feet = pygame.Rect(fighter.rect.left, fighter.rect.bottom - 12, fighter.rect.width, 12)
                 if fighter.health > 0 and zone.colliderect(feet):
-                    fighter.take_damage(28)
+                    fighter.take_damage(self.damage)
         return self.elapsed < 1.25
 
     def draw(self, surface):
@@ -57,17 +59,19 @@ class Rift:
 
 
 class Boss:
-    def __init__(self, sprites, spawn):
+    def __init__(self, sprites, spawn, settings=None):
         self.rect = pygame.Rect(0, 0, 80, 180)
         self.rect.midbottom = spawn
-        self.health = BOSS_HP
+        self.settings = settings or BossSettings()
+        self.max_health = self.settings.health
+        self.health = self.max_health
         self.velocity = 0
         self.magic_stun = 0.0
         self.elapsed = 0.0
         self.target_index = 0
         self.retarget_at = 0.0
         self.next_attack = 0.0
-        self.next_spell = 2.8
+        self.next_spell = min(2.8, self.settings.magic_interval / 10)
         self.next_evade = 0.0
         self.state = 'chase'
         self.state_until = 1.0
@@ -108,11 +112,15 @@ class Boss:
             self.retarget_at = self.elapsed + 3.8
         return fighters[self.target_index]
 
+    @property
+    def enraged(self):
+        return self.health <= self.max_health / 2
+
     def slash(self, fighters, audio):
         area = self.rect.inflate(190, -20)
         for fighter in fighters:
             if fighter.health > 0 and area.colliderect(fighter.rect):
-                fighter.take_damage(23 if self.health > BOSS_HP / 2 else 29)
+                fighter.take_damage(round(self.settings.sword_damage * 29 / 23) if self.enraged else self.settings.sword_damage)
         audio.play(audio.sound('sword.wav'))
 
     def update(self, dt, fighters, platforms, shots, audio):
@@ -138,7 +146,7 @@ class Boss:
                     continue
                 # Метка размещается на поверхности под игроком, даже когда он прыгает.
                 floors = [BOSS_GROUND, *(p.top for p in platforms if p.left <= f.rect.centerx <= p.right and p.top >= f.rect.bottom)]
-                self.rifts.append(Rift(f.rect.centerx, min(floors)))
+                self.rifts.append(Rift(f.rect.centerx, min(floors), damage=self.settings.magic_damage))
             audio.play(audio.sound('magic.wav'))
             self.speak()
             self.state, self.state_until = 'recover', self.elapsed + .32
@@ -151,17 +159,17 @@ class Boss:
             danger = any(abs(shot.x - self.rect.centerx) < 280 and
                          (self.rect.centerx - shot.x) * shot.direction > 0 and
                          self.rect.top - 20 < shot.y < self.rect.bottom for shot in shots)
-            if grounded and danger and self.elapsed >= self.next_evade:
+            if self.settings.evade and grounded and danger and self.elapsed >= self.next_evade:
                 self.velocity = -30
                 self.next_evade = self.elapsed + 1.9
-            elif self.elapsed >= self.next_spell and self.elapsed > 1.5:
+            elif self.settings.magic_damage > 0 and self.elapsed >= self.next_spell and self.elapsed > 1.5:
                 self.state, self.state_until = 'cast', self.elapsed + .42
-                self.next_spell = self.elapsed + (5.0 if self.health > BOSS_HP / 2 else 3.8)
+                self.next_spell = self.elapsed + self.settings.magic_interval / 10 * (.76 if self.enraged else 1)
             elif any(f.health > 0 and self.rect.inflate(170, -30).colliderect(f.rect) for f in fighters) and self.elapsed >= self.next_attack:
                 self.state, self.state_until = 'windup', self.elapsed + .34
-                self.next_attack = self.elapsed + (1.1 if self.health > BOSS_HP / 2 else .9)
+                self.next_attack = self.elapsed + self.settings.attack_interval / 10 * (9/11 if self.enraged else 1)
             else:
-                speed = 5 if self.health > BOSS_HP / 2 else 7
+                speed = round(self.settings.speed * 1.4) if self.enraged else self.settings.speed
                 # Подъём на платформу к противнику или прыжок через зону атаки.
                 if grounded and target.rect.bottom < self.rect.bottom - 40 and abs(dx) < 300:
                     self.velocity = -30
@@ -207,13 +215,15 @@ class Boss:
 
 
 class BossEncounter:
-    def __init__(self, fighters, audio, arena, frames, window_rect, door):
+    def __init__(self, fighters, audio, arena, frames, window_rect, door, settings=None):
         self.fighters, self.audio = fighters, audio
         self.platforms = tuple(pygame.Rect(*p) for p in ((150,BOSS_GROUND-140,440,22),(680,BOSS_GROUND-270,440,22),(1210,BOSS_GROUND-140,440,22)))
         arrival = (BOSS_SIZE[0]//2, BOSS_GROUND)
         sprites = BossSprites()
-        self.boss = Boss(sprites, arrival)
+        self.boss = Boss(sprites, arrival, settings)
         self.intro = BossIntro(frames, window_rect, door, arrival, sprites)
+        if not self.boss.settings.intro:
+            self.intro.elapsed = INTRO_END
         self.magic = MagicSystem(audio, *BOSS_SIZE)
         self.background = pygame.transform.smoothscale(arena, BOSS_SIZE)
         self.last_tick = pygame.time.get_ticks()
@@ -286,9 +296,9 @@ class BossEncounter:
         screen.blit(self.title_font.render('ИЛЬИН',True,'black'),title.get_rect(center=(center+2,29)))
         screen.blit(title,title.get_rect(center=(center,27)))
         pygame.draw.rect(screen,(45,22,42),(center-200,51,400,21))
-        pygame.draw.rect(screen,(194,50,91),(center-200,51,round(400*self.boss.health/BOSS_HP),21))
+        pygame.draw.rect(screen,(194,50,91),(center-200,51,round(400*self.boss.health/self.boss.max_health),21))
         pygame.draw.rect(screen,(237,193,141),(center-200,51,400,21),2)
-        hp = self.font.render(f'{self.boss.health} / {BOSS_HP} HP',True,'white');screen.blit(hp,hp.get_rect(center=(center,86)))
+        hp = self.font.render(f'{self.boss.health} / {self.boss.max_health} HP',True,'white');screen.blit(hp,hp.get_rect(center=(center,86)))
         if self.result:
             label = self.title_font.render(self.result,True,(255,221,125)); rect=label.get_rect(center=(center,BOSS_SIZE[1]//2)).inflate(48,30)
             pygame.draw.rect(screen,(25,20,40),rect,border_radius=12); screen.blit(label,label.get_rect(center=rect.center))

@@ -6,9 +6,10 @@ from .commentator import Commentator
 from .settings import WIDTH, HEIGHT
 from .magic import MagicSystem, MANA_MAX, SPELLS
 from .boss import BossEncounter, BOSS_SIZE
+from .boss_settings import BossSettings
 
 class Battle:
-    def __init__(self, audio, background, characters):
+    def __init__(self, audio, background, characters, boss_settings=None):
         self.audio, self.background = audio, background
         self.arenas = SeasonalArena(background)
         self.commentator = Commentator()
@@ -24,6 +25,7 @@ class Battle:
         self.stats = {character.id: {'wins': 0, 'losses': 0, 'streak': 0, 'best': 0}
                       for character in CHARACTERS.values()}
         self.encounter = None
+        self.boss_settings = boss_settings or BossSettings()
         self.reset()
 
     def reset(self):
@@ -57,7 +59,7 @@ class Battle:
         # Центр и нижний порог стеклянной двери совпадают на двух сезонах.
         door = (round(410*sx), round(390*sy))
         self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.background(self.round_number),
-                                       self.commentator.frames, window_rect, door)
+                                       self.commentator.frames, window_rect, door, self.boss_settings)
         self.magic = self.encounter.magic
         return True
 
