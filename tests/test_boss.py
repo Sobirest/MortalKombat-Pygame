@@ -9,6 +9,7 @@ from game.app import App
 from game.audio import Audio
 from game.battle import Battle
 from game.boss import BOSS_SIZE, BOSS_GROUND, BOSS_HP, Boss, Rift
+from game.boss_intro import WINDOW_END, HIDE_END, INTRO_END
 from game.characters import CHARACTERS
 from game.display import Display
 from game.magic import Projectile, SPELLS
@@ -30,7 +31,38 @@ class BossTests(unittest.TestCase):
 
     def start(self):
         self.assertTrue(self.battle.summon_boss())
-        return self.battle.encounter
+        event = self.battle.encounter
+        event.intro.elapsed = INTRO_END
+        return event
+
+    def test_full_intro_window_hide_door_walk_and_pause(self):
+        self.assertTrue(self.battle.summon_boss())
+        event=self.battle.encounter
+        self.assertTrue(event.boss.sprites.available)
+        self.assertEqual(len(event.boss.sprites.frames),16)
+        self.assertEqual(event.intro.stage,'window')
+        self.assertFalse(self.battle.taunt(1,magical=True))
+        self.battle.draw(pygame.Surface(BOSS_SIZE), pygame.font.Font(None,36))
+        event.intro.elapsed=WINDOW_END+.1
+        self.assertEqual(event.intro.stage,'inside')
+        event.intro.elapsed=HIDE_END
+        self.assertEqual(event.intro.stage,'walk')
+        foot,scale,_=event.intro.walk_pose()
+        self.assertEqual(foot,event.intro.door)
+        self.assertAlmostEqual(scale,.35)
+        event.intro.elapsed=(INTRO_END+HIDE_END)/2
+        next_foot,next_scale,_=event.intro.walk_pose()
+        self.assertGreater(next_foot[1],foot[1]); self.assertGreater(next_scale,scale)
+        self.battle.draw(pygame.Surface(BOSS_SIZE),pygame.font.Font(None,36))
+        self.battle.pause(1000)
+        with patch('pygame.time.get_ticks',return_value=9000):
+            self.battle.update(self.keys)
+        self.assertEqual(event.intro.elapsed,(INTRO_END+HIDE_END)/2)
+        self.battle.resume_after(8000)
+        event.intro.elapsed=INTRO_END
+        self.assertTrue(event.intro.done)
+        self.assertEqual(event.intro.walk_pose()[0],event.intro.arrival)
+        self.assertEqual(event.boss.rect.midbottom,event.intro.arrival)
 
     def test_summon_and_draw(self):
         event = self.start()

@@ -5,8 +5,10 @@ import pygame
 from .arena_physics import fall, supported
 from .settings import GRAVITY
 from .magic import MANA_MAX, MagicSystem, SPELLS
+from .boss_sprites import BossSprites
+from .boss_intro import BossIntro
 
-BOSS_SIZE = (1400, 840)
+BOSS_SIZE = (1800, 1080)
 BOSS_GROUND = BOSS_SIZE[1] - 110
 BOSS_HP = 650
 BOSS_LINES = (
@@ -55,7 +57,7 @@ class Rift:
 
 
 class Boss:
-    def __init__(self, frame, spawn):
+    def __init__(self, sprites, spawn):
         self.rect = pygame.Rect(0, 0, 80, 180)
         self.rect.midbottom = spawn
         self.health = BOSS_HP
@@ -67,7 +69,7 @@ class Boss:
         self.next_attack = 0.0
         self.next_spell = 2.8
         self.next_evade = 0.0
-        self.state = 'arrive'
+        self.state = 'chase'
         self.state_until = 1.0
         self.flip = False
         self.hit_flash = 0.0
@@ -77,9 +79,7 @@ class Boss:
         self.line_until = 3.2
         self.line_index = 0
         self.font = pygame.font.Font(None, 29)
-        self.torso = None
-        if frame is not None:
-            self.torso = pygame.transform.smoothscale(frame, (100, 100))
+        self.sprites = sprites
 
     def take_damage(self, damage):
         if self.health > 0:
@@ -180,60 +180,17 @@ class Boss:
         self.velocity = fall(self.rect, self.velocity, GRAVITY, BOSS_GROUND, platforms)
 
     def draw(self, screen):
-        # Силуэт того же комментатора: верх взят из существующего игрового кадра,
-        # ноги, рукава и клинки рисуются процедурно; исходные ресурсы не меняются.
         r = self.rect
         if self.health <= 0:
-            pygame.draw.ellipse(screen, (37, 32, 46), (r.x-10, r.bottom-24, 100, 24))
+            self.sprites.draw(screen,r.midbottom,'defeated',self.elapsed,self.flip)
             return
-        direction = -1 if self.flip else 1
-        pose = math.sin(self.elapsed * 16) * 10 if self.walking else 0
-        pygame.draw.ellipse(screen, (27, 30, 43), (r.x-17, r.bottom-8, 114, 11))
-        body = pygame.Surface((176, 190), pygame.SRCALPHA)
-        cx = 88
-        trousers = (31, 44, 66)
-        outline = (15, 23, 38)
-        for side in (-1, 1):
-            hip = (cx + side*17, 91)
-            foot = (round(cx + side*21 + side*pose), 175)
-            knee = ((hip[0]+foot[0])//2, 134)
-            pygame.draw.lines(body, outline, False, [hip,knee,foot], 23)
-            pygame.draw.lines(body, trousers, False, [hip,knee,foot], 18)
-            pygame.draw.lines(body, (62, 79, 105), False, [(hip[0]-5,hip[1]),(knee[0]-5,knee[1]),(foot[0]-5,foot[1])], 5)
-            pygame.draw.lines(body, (40, 56, 83), False, [(hip[0]+3,hip[1]),(knee[0]+3,knee[1]),(foot[0]+3,foot[1])], 4)
-            pygame.draw.ellipse(body, (20, 24, 30), (foot[0]-13, 171, 29, 11))
-            pygame.draw.ellipse(body, (56, 63, 74), (foot[0]-10, 172, 20, 4))
-        if self.torso is not None:
-            body.blit(self.torso, (cx-50, 1))
-        else:
-            pygame.draw.rect(body, (57, 78, 111), (cx-37,34,74,77), border_radius=8)
-            pygame.draw.circle(body, (224, 177, 139), (cx,23), 25)
-        # Два клинка: расходятся в стороны при замахе, перекрещиваются при заклинании.
-        if self.state == 'windup':
-            tips = [(14, 14), (162, 14)]
-        elif self.state == 'slash':
-            tips = [(167, 69), (9, 69)]
-        elif self.state == 'cast':
-            tips = [(120, 10), (56, 10)]
-        else:
-            tips = [(21, 143), (155, 143)]
-        for i, hand in enumerate(((cx-34, 88), (cx+34, 88))):
-            tip = tips[i]
-            hx, hy = hand
-            pygame.draw.line(body, (27, 43, 69), (cx+(-30 if i==0 else 30),61), hand, 15)
-            pygame.draw.circle(body, (225, 175, 140), hand, 7)
-            vx, vy = tip[0]-hx, tip[1]-hy
-            length = max(1, math.hypot(vx,vy)); nx,ny = -vy/length,vx/length
-            guard = [(round(hx+nx*11),round(hy+ny*11)), (round(hx-nx*11),round(hy-ny*11))]
-            pygame.draw.line(body, (190, 148, 73), *guard, 5)
-            blade = [(round(hx+nx*5),round(hy+ny*5)),tip,(round(hx-nx*5),round(hy-ny*5))]
-            pygame.draw.polygon(body, (195, 207, 220), blade)
-            pygame.draw.line(body, (250,252,255), hand,tip,2)
-        if direction == -1:
-            body = pygame.transform.flip(body, True, False)
-        if self.hit_flash > 0:
-            body.set_alpha(160)
-        screen.blit(body, (r.centerx-88, r.bottom-182))
+        action = self.state if self.state in ('windup','slash','cast','recover') else (
+            'hurt' if self.hit_flash > 0 else 'jump' if self.velocity != 0 else 'walk' if self.walking else 'idle')
+        phase = None
+        if action in ('slash','cast','recover'):
+            duration = {'slash': .24, 'cast': .42, 'recover': .32}[action]
+            phase = max(0.,min(1.,1-(self.state_until-self.elapsed)/duration))
+        self.sprites.draw(screen,r.midbottom,action,self.elapsed,self.flip,phase=phase)
         if self.state == 'windup':
             pygame.draw.arc(screen, (255, 185, 89), r.inflate(190, 5), .1, 3.1, 3)
         elif self.state == 'slash':
@@ -250,17 +207,20 @@ class Boss:
 
 
 class BossEncounter:
-    def __init__(self, fighters, audio, arena, frame, spawn):
+    def __init__(self, fighters, audio, arena, frames, window_rect, door):
         self.fighters, self.audio = fighters, audio
-        self.platforms = tuple(pygame.Rect(*p) for p in ((105,590,340,20),(530,460,340,20),(955,590,340,20)))
-        self.boss = Boss(frame, spawn)
+        self.platforms = tuple(pygame.Rect(*p) for p in ((150,BOSS_GROUND-140,440,22),(680,BOSS_GROUND-270,440,22),(1210,BOSS_GROUND-140,440,22)))
+        arrival = (BOSS_SIZE[0]//2, BOSS_GROUND)
+        sprites = BossSprites()
+        self.boss = Boss(sprites, arrival)
+        self.intro = BossIntro(frames, window_rect, door, arrival, sprites)
         self.magic = MagicSystem(audio, *BOSS_SIZE)
         self.background = pygame.transform.smoothscale(arena, BOSS_SIZE)
         self.last_tick = pygame.time.get_ticks()
         self.finished_at = None
         self.elapsed = 0.0
         self.result = None
-        for fighter, x in zip(fighters, (205,1115)):
+        for fighter, x in zip(fighters, (260,BOSS_SIZE[0]-340)):
             fighter.use_arena(BOSS_SIZE[0], BOSS_GROUND, self.platforms, x)
         self.font = pygame.font.Font(None, 28)
         self.title_font = pygame.font.Font(None, 43)
@@ -273,6 +233,10 @@ class BossEncounter:
         now = pygame.time.get_ticks()
         dt = max(0.0, min((now-self.last_tick)/1000, .1))
         self.last_tick = now
+        if not self.intro.done:
+            self.intro.update(dt)
+            self.magic.last_tick = now
+            return False
         self.elapsed += dt
         if self.result is not None:
             return self.elapsed - self.finished_at >= 2.8
@@ -289,6 +253,11 @@ class BossEncounter:
 
     def draw(self, screen):
         screen.blit(self.background, (0,0))
+        if not self.intro.done:
+            for fighter in self.fighters:
+                fighter.draw(screen)
+            self.intro.draw(screen)
+            return
         for platform in self.platforms:
             pygame.draw.rect(screen,(28,32,49),platform,border_radius=4)
             pygame.draw.rect(screen,(124,139,159),platform,2,border_radius=4)
@@ -313,8 +282,8 @@ class BossEncounter:
             for text,y in ((fighter.character.name,64),(f'{"G" if i==0 else "K"}: {spell.name if spell else "Магия"} | {int(fighter.mana)} | {status}',86)):
                 surf = self.font.render(text,True,'white'); screen.blit(self.font.render(text,True,'black'),(x+2,y+2));screen.blit(surf,(x,y))
         center = BOSS_SIZE[0]//2
-        title = self.title_font.render('КОММЕНТАТОР',True,(255,205,127))
-        screen.blit(self.title_font.render('КОММЕНТАТОР',True,'black'),title.get_rect(center=(center+2,29)))
+        title = self.title_font.render('ИЛЬИН',True,(255,205,127))
+        screen.blit(self.title_font.render('ИЛЬИН',True,'black'),title.get_rect(center=(center+2,29)))
         screen.blit(title,title.get_rect(center=(center,27)))
         pygame.draw.rect(screen,(45,22,42),(center-200,51,400,21))
         pygame.draw.rect(screen,(194,50,91),(center-200,51,round(400*self.boss.health/BOSS_HP),21))

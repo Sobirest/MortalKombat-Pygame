@@ -49,19 +49,22 @@ class Battle:
             return False
         self.reset()
         self.commentator.update(False)
-        frame = self.commentator.frames[0] if self.commentator.frames else None
         scale, offset = self.arenas.transform(self.round_number)
-        # Координаты того самого окна, где рисуется комментатор; учитываем масштаб сезона.
-        spawn = (round((675 * scale + offset[0]) * BOSS_SIZE[0] / WIDTH),
-                 round((401 * scale + offset[1]) * BOSS_SIZE[1] / HEIGHT + 90))
-        self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.background(self.round_number), frame, spawn)
+        # Координаты окна из существующего рендера комментатора.
+        sx, sy = BOSS_SIZE[0]/WIDTH, BOSS_SIZE[1]/HEIGHT
+        window_rect = (round((653*scale+offset[0])*sx), round((357*scale+offset[1])*sy),
+                       max(1,round(44*scale*sx)),max(1,round(44*scale*sy)))
+        # Центр и нижний порог стеклянной двери совпадают на двух сезонах.
+        door = (round(410*sx), round(390*sy))
+        self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.background(self.round_number),
+                                       self.commentator.frames, window_rect, door)
         self.magic = self.encounter.magic
         return True
 
     def taunt(self, player, magical=False):
         if self.round_end is not None or self.paused_at is not None:
             return False
-        if self.encounter is not None and self.encounter.result is not None:
+        if self.encounter is not None and (not self.encounter.intro.done or self.encounter.result is not None):
             return False
         fighter = self.fighters[player - 1]
         if magical and not self.magic.can_cast(fighter):
