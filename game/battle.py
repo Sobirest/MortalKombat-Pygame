@@ -51,14 +51,12 @@ class Battle:
             return False
         self.reset()
         self.commentator.update(False)
-        scale, offset = self.arenas.transform(self.round_number)
-        # Координаты окна из существующего рендера комментатора.
-        sx, sy = BOSS_SIZE[0]/WIDTH, BOSS_SIZE[1]/HEIGHT
-        window_rect = (round((653*scale+offset[0])*sx), round((357*scale+offset[1])*sy),
-                       max(1,round(44*scale*sx)),max(1,round(44*scale*sy)))
-        # Центр и нижний порог стеклянной двери совпадают на двух сезонах.
-        door = (round(410*sx), round(390*sy))
-        self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.background(self.round_number),
+        scale, offset = self.arenas.boss_transform(self.round_number)
+        # Окно и дверь используют тот же масштаб, что и панорамный фон.
+        window_rect = (round(653*scale+offset[0]), round(357*scale+offset[1]),
+                       max(1, round(44*scale)), max(1, round(44*scale)))
+        door = self.arenas.boss_point(self.round_number, (410, 390))
+        self.encounter = BossEncounter(self.fighters, self.audio, self.arenas.boss_background(self.round_number),
                                        self.commentator.frames, window_rect, door, self.boss_settings)
         self.magic = self.encounter.magic
         return True

@@ -3,14 +3,17 @@ from dataclasses import dataclass
 import math
 import pygame
 from .arena_physics import fall, supported
-from .settings import GRAVITY
+from .settings import GRAVITY, WIDTH, HEIGHT, GROUND
 from .magic import MANA_MAX, MagicSystem, SPELLS
 from .boss_sprites import BossSprites
 from .boss_intro import BossIntro, INTRO_END
 from .boss_settings import BossSettings
 
 BOSS_SIZE = (1800, 1080)
-BOSS_GROUND = BOSS_SIZE[1] - 110
+# Окно вывода расширяется, однако игровая система координат совпадает
+# с обычным боем: это сохраняет масштаб спрайтов, хитбоксов и магии.
+BOSS_WORLD_SIZE = (WIDTH, HEIGHT)
+BOSS_GROUND = GROUND
 BOSS_HP = BossSettings().health
 BOSS_LINES = (
     'Ну что, вдвоём справитесь?',
@@ -82,7 +85,7 @@ class Boss:
         self.line = BOSS_LINES[0]
         self.line_until = 3.2
         self.line_index = 0
-        self.font = pygame.font.Font(None, 29)
+        self.font = pygame.font.Font(None, 23)
         self.sprites = sprites
 
     def take_damage(self, damage):
@@ -184,7 +187,7 @@ class Boss:
                 if abs(dx) > 42 or (grounded and target.rect.bottom > self.rect.bottom + 50 and self.rect.bottom < BOSS_GROUND):
                     self.rect.x += max(-speed, min(speed, dx))
                     self.walking = abs(dx) > 0
-        self.rect.x = max(0, min(BOSS_SIZE[0] - self.rect.width, self.rect.x))
+        self.rect.x = max(0, min(BOSS_WORLD_SIZE[0] - self.rect.width, self.rect.x))
         self.velocity = fall(self.rect, self.velocity, GRAVITY, BOSS_GROUND, platforms)
 
     def draw(self, screen):
@@ -217,23 +220,24 @@ class Boss:
 class BossEncounter:
     def __init__(self, fighters, audio, arena, frames, window_rect, door, settings=None):
         self.fighters, self.audio = fighters, audio
-        self.platforms = tuple(pygame.Rect(*p) for p in ((150,BOSS_GROUND-140,440,22),(680,BOSS_GROUND-270,440,22),(1210,BOSS_GROUND-140,440,22)))
-        arrival = (BOSS_SIZE[0]//2, BOSS_GROUND)
+        self.platforms = tuple(pygame.Rect(*p) for p in ((65,BOSS_GROUND-105,250,14),(375,BOSS_GROUND-210,250,14),(685,BOSS_GROUND-105,250,14)))
+        arrival = (WIDTH//2, BOSS_GROUND)
         sprites = BossSprites()
         self.boss = Boss(sprites, arrival, settings)
         self.intro = BossIntro(frames, window_rect, door, arrival, sprites)
         if not self.boss.settings.intro:
             self.intro.elapsed = INTRO_END
-        self.magic = MagicSystem(audio, *BOSS_SIZE)
-        self.background = pygame.transform.smoothscale(arena, BOSS_SIZE)
+        self.magic = MagicSystem(audio, *BOSS_WORLD_SIZE)
+        self.background = pygame.transform.smoothscale(arena, BOSS_WORLD_SIZE)
+        self.canvas = pygame.Surface(BOSS_WORLD_SIZE).convert()
         self.last_tick = pygame.time.get_ticks()
         self.finished_at = None
         self.elapsed = 0.0
         self.result = None
-        for fighter, x in zip(fighters, (260,BOSS_SIZE[0]-340)):
-            fighter.use_arena(BOSS_SIZE[0], BOSS_GROUND, self.platforms, x)
-        self.font = pygame.font.Font(None, 28)
-        self.title_font = pygame.font.Font(None, 43)
+        for fighter, x in zip(fighters, (115,WIDTH-195)):
+            fighter.use_arena(WIDTH, BOSS_GROUND, self.platforms, x)
+        self.font = pygame.font.Font(None, 22)
+        self.title_font = pygame.font.Font(None, 32)
 
     def resume_after(self, elapsed):
         self.last_tick += elapsed
@@ -262,6 +266,15 @@ class BossEncounter:
         return False
 
     def draw(self, screen):
+        # Рисуем с тем же масштабом, что и в обычном раунде, затем
+        # увеличиваем весь готовый кадр до размера вывода босса.
+        self.draw_world(self.canvas)
+        if screen.get_size() == BOSS_WORLD_SIZE:
+            screen.blit(self.canvas, (0, 0))
+        else:
+            pygame.transform.smoothscale(self.canvas, screen.get_size(), screen)
+
+    def draw_world(self, screen):
         screen.blit(self.background, (0,0))
         if not self.intro.done:
             for fighter in self.fighters:
@@ -272,8 +285,8 @@ class BossEncounter:
             pygame.draw.rect(screen,(28,32,49),platform,border_radius=4)
             pygame.draw.rect(screen,(124,139,159),platform,2,border_radius=4)
             pygame.draw.line(screen,(238,194,111),platform.topleft,platform.topright,3)
-            for x in range(platform.left+18, platform.right-10, 48):
-                pygame.draw.rect(screen,(63,73,91),(x,platform.top+6,25,8),border_radius=2)
+            for x in range(platform.left+10, platform.right-10, 30):
+                pygame.draw.rect(screen,(63,73,91),(x,platform.top+5,16,5),border_radius=2)
         for rift in self.boss.rifts:
             rift.draw(screen)
         for fighter in self.fighters:
@@ -281,27 +294,27 @@ class BossEncounter:
         self.boss.draw(screen)
         self.magic.draw(screen,self.fighters)
         for i,fighter in enumerate(self.fighters):
-            x = 25 if i==0 else BOSS_SIZE[0]-425
-            pygame.draw.rect(screen,(70,23,36),(x,25,400,24))
-            pygame.draw.rect(screen,(69,195,102),(x,25,round(400*fighter.health/fighter.character.health),24))
-            pygame.draw.rect(screen,(220,233,238),(x,25,400,24),2)
-            pygame.draw.rect(screen,(24,40,68),(x,52,400,8))
-            pygame.draw.rect(screen,(64,165,255),(x,52,round(400*fighter.mana/MANA_MAX),8))
+            x = 18 if i==0 else WIDTH-278
+            pygame.draw.rect(screen,(70,23,36),(x,16,260,18))
+            pygame.draw.rect(screen,(69,195,102),(x,16,round(260*fighter.health/fighter.character.health),18))
+            pygame.draw.rect(screen,(220,233,238),(x,16,260,18),2)
+            pygame.draw.rect(screen,(24,40,68),(x,37,260,6))
+            pygame.draw.rect(screen,(64,165,255),(x,37,round(260*fighter.mana/MANA_MAX),6))
             spell = SPELLS.get(fighter.character.id)
             status = f'{fighter.magic_cooldown:.1f} c' if fighter.magic_cooldown>0 else 'готово' if self.magic.can_cast(fighter) else 'не готово'
-            for text,y in ((fighter.character.name,64),(f'{"G" if i==0 else "K"}: {spell.name if spell else "Магия"} | {int(fighter.mana)} | {status}',86)):
+            for text,y in ((fighter.character.name,47),(f'{"G" if i==0 else "K"}: {spell.name if spell else "Магия"} | {int(fighter.mana)} | {status}',65)):
                 surf = self.font.render(text,True,'white'); screen.blit(self.font.render(text,True,'black'),(x+2,y+2));screen.blit(surf,(x,y))
-        center = BOSS_SIZE[0]//2
+        center = WIDTH//2
         title = self.title_font.render('ИЛЬИН',True,(255,205,127))
-        screen.blit(self.title_font.render('ИЛЬИН',True,'black'),title.get_rect(center=(center+2,29)))
-        screen.blit(title,title.get_rect(center=(center,27)))
-        pygame.draw.rect(screen,(45,22,42),(center-200,51,400,21))
-        pygame.draw.rect(screen,(194,50,91),(center-200,51,round(400*self.boss.health/self.boss.max_health),21))
-        pygame.draw.rect(screen,(237,193,141),(center-200,51,400,21),2)
-        hp = self.font.render(f'{self.boss.health} / {self.boss.max_health} HP',True,'white');screen.blit(hp,hp.get_rect(center=(center,86)))
+        screen.blit(self.title_font.render('ИЛЬИН',True,'black'),title.get_rect(center=(center+2,20)))
+        screen.blit(title,title.get_rect(center=(center,18)))
+        pygame.draw.rect(screen,(45,22,42),(center-135,32,270,16))
+        pygame.draw.rect(screen,(194,50,91),(center-135,32,round(270*self.boss.health/self.boss.max_health),16))
+        pygame.draw.rect(screen,(237,193,141),(center-135,32,270,16),2)
+        hp = self.font.render(f'{self.boss.health} / {self.boss.max_health} HP',True,'white');screen.blit(hp,hp.get_rect(center=(center,60)))
         if self.result:
-            label = self.title_font.render(self.result,True,(255,221,125)); rect=label.get_rect(center=(center,BOSS_SIZE[1]//2)).inflate(48,30)
+            label = self.title_font.render(self.result,True,(255,221,125)); rect=label.get_rect(center=(center,HEIGHT//2)).inflate(48,30)
             pygame.draw.rect(screen,(25,20,40),rect,border_radius=12); screen.blit(label,label.get_rect(center=rect.center))
         elif self.elapsed < 2.8:
-            label=self.title_font.render('СЕКРЕТНЫЙ БОСС — 2 ПРОТИВ 1',True,'white');rect=label.get_rect(center=(center,150)).inflate(30,18)
+            label=self.title_font.render('СЕКРЕТНЫЙ БОСС — 2 ПРОТИВ 1',True,'white');rect=label.get_rect(center=(center,100)).inflate(30,18)
             pygame.draw.rect(screen,(30,22,45),rect,border_radius=8);screen.blit(label,label.get_rect(center=rect.center))

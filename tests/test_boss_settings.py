@@ -67,8 +67,8 @@ class SettingsTests(unittest.TestCase):
         self.assertTrue(event.intro.done)
         self.assertEqual((boss.health, boss.max_health), (1200,1200))
         a,b = event.fighters
-        a.rect.midbottom = (830,BOSS_GROUND)
-        b.rect.midbottom = (970,BOSS_GROUND)
+        a.rect.midbottom = (430,BOSS_GROUND)
+        b.rect.midbottom = (570,BOSS_GROUND)
         boss.slash(event.fighters, audio)
         self.assertEqual(a.health, a.character.health-40)
         boss.health = 600
@@ -87,10 +87,10 @@ class SettingsTests(unittest.TestCase):
         boss.state = 'chase'
         boss.next_spell = 100
         boss.next_attack = 100
-        a.rect.midbottom = (400,BOSS_GROUND)
-        b.rect.midbottom = (1400,BOSS_GROUND)
-        boss.rect.midbottom = (900,BOSS_GROUND)
-        shot = Projectile(0,SPELLS['player1'],800,boss.rect.centery,1)
+        a.rect.midbottom = (140,BOSS_GROUND)
+        b.rect.midbottom = (860,BOSS_GROUND)
+        boss.rect.midbottom = (500,BOSS_GROUND)
+        shot = Projectile(0,SPELLS['player1'],400,boss.rect.centery,1)
         x = boss.rect.x
         boss.update(.02,event.fighters,event.platforms,[shot],audio)
         self.assertEqual(abs(boss.rect.x-x),10)

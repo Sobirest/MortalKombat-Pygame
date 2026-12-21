@@ -8,7 +8,7 @@ import pygame
 from game.app import App
 from game.audio import Audio
 from game.battle import Battle
-from game.boss import BOSS_SIZE, BOSS_GROUND, BOSS_HP, Boss, Rift
+from game.boss import BOSS_SIZE, BOSS_WORLD_SIZE, BOSS_GROUND, BOSS_HP, Boss, Rift
 from game.boss_intro import WINDOW_END, HIDE_END, INTRO_END
 from game.characters import CHARACTERS
 from game.display import Display
@@ -80,6 +80,26 @@ class BossTests(unittest.TestCase):
         display.set_logical_size((WIDTH,HEIGHT))
         self.assertEqual(display.screen.get_size(), (WIDTH,HEIGHT))
 
+    def test_panorama_zoom_keeps_fighter_scale(self):
+        def visible_size(fighter):
+            surface = pygame.Surface((WIDTH, HEIGHT), pygame.SRCALPHA)
+            fighter.draw(surface)
+            return surface.get_bounding_rect().size
+        before = [visible_size(f) for f in self.battle.fighters]
+        for season in (1, 2):
+            normal_scale, _ = self.battle.arenas.transform(season)
+            wide_scale, _ = self.battle.arenas.boss_transform(season)
+            self.assertLess(wide_scale, normal_scale)
+            self.assertEqual(self.battle.arenas.boss_background(season).get_size(), (WIDTH, HEIGHT))
+        event = self.start()
+        self.assertEqual([visible_size(f) for f in event.fighters], before)
+        self.assertEqual(BOSS_WORLD_SIZE, (WIDTH, HEIGHT))
+        self.assertEqual(event.boss.rect.height, event.fighters[0].rect.height)
+        # При прежних пропорциях окна увеличение разрешения не уменьшает фигуры.
+        self.assertEqual(BOSS_SIZE[0] * HEIGHT, BOSS_SIZE[1] * WIDTH)
+        self.assertEqual(event.intro.door, self.battle.arenas.boss_point(self.battle.round_number, (410, 390)))
+        self.assertEqual(event.magic.arena_width, WIDTH)
+
     def test_platform_landing_and_jump_through(self):
         event = self.start()
         f = event.fighters[0]
@@ -107,7 +127,7 @@ class BossTests(unittest.TestCase):
         a.rect.centerx=150; b.rect.centerx=300; boss.rect.centerx=380
         boss.rect.bottom=BOSS_GROUND
         b.rect.bottom=BOSS_GROUND
-        event.magic.projectiles = [Projectile(0,SPELLS['player1'],boss.rect.left-60,boss.rect.centery,1,arena_width=BOSS_SIZE[0])]
+        event.magic.projectiles = [Projectile(0,SPELLS['player1'],boss.rect.left-60,boss.rect.centery,1,arena_width=BOSS_WORLD_SIZE[0])]
         event.magic.last_tick=1000
         with patch('pygame.time.get_ticks', return_value=1100):
             event.magic.update(event.fighters,True,enemy=boss)
@@ -143,7 +163,7 @@ class BossTests(unittest.TestCase):
 
     def test_ai_switches_target_and_evades_projectile(self):
         event=self.start(); boss=event.boss; a,b=event.fighters
-        boss.rect.midbottom=(700,BOSS_GROUND);a.rect.midbottom=(400,BOSS_GROUND);b.rect.midbottom=(1000,BOSS_GROUND)
+        boss.rect.midbottom=(700,BOSS_GROUND);a.rect.midbottom=(400,BOSS_GROUND);b.rect.midbottom=(950,BOSS_GROUND)
         first=boss.choose_target(event.fighters)
         boss.elapsed=4.0
         self.assertIsNot(boss.choose_target(event.fighters),first)

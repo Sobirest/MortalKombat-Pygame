@@ -20,7 +20,7 @@ class BossIntro:
         self.arrival = arrival
         self.sprites = sprites
         self.elapsed = 0.0
-        self.font = pygame.font.Font(None, 31)
+        self.font = pygame.font.Font(None, 24)
         self.scaled = [pygame.transform.smoothscale(f, self.window_rect.size) for f in self.frames]
 
     @property
