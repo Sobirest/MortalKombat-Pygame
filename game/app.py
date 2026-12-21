@@ -6,6 +6,8 @@ from .menu import Menu
 from .characters import CHARACTERS
 from .selection import Selection
 from .display import Display
+from .boss_settings import load_settings, save_settings
+from .boss_settings_menu import BossSettingsMenu
 
 class App:
     def run(self):
@@ -16,6 +18,8 @@ class App:
         clock = pygame.time.Clock()
         font = pygame.font.Font(None, 36)
         menu = Menu(font)
+        boss_settings = load_settings()
+        settings_menu = None
         try:
             background = pygame.transform.scale(pygame.image.load(ASSETS / 'backgrounds' / 'arena.png').convert(), (WIDTH, HEIGHT))
         except (pygame.error, OSError):
@@ -50,6 +54,23 @@ class App:
                         held_boss_keys.add(event.key)
                     if event.key == pygame.K_F11 or (event.key == pygame.K_f and pygame.key.get_mods() & pygame.KMOD_CTRL and pygame.key.get_mods() & pygame.KMOD_META):
                         display.toggle()
+                        continue
+                    if state == 'settings':
+                        result = settings_menu.key(event.key)
+                        if result == 'save':
+                            try:
+                                save_settings(settings_menu.settings)
+                            except OSError:
+                                settings_menu.error = 'Не удалось сохранить настройки'
+                            else:
+                                boss_settings = settings_menu.settings
+                                state = 'menu'
+                        elif result == 'back':
+                            state = 'menu'
+                        continue
+                    if state == 'menu' and event.key == pygame.K_F2:
+                        settings_menu = BossSettingsMenu(boss_settings)
+                        state = 'settings'
                         continue
                     if event.key in (pygame.K_f, pygame.K_l, pygame.K_g, pygame.K_k):
                         if event.key not in held_taunts and state == 'battle':
@@ -95,12 +116,27 @@ class App:
                             else:
                                 running = False
                         elif state == 'selection' and len(selection.selected) == 2:
-                            battle = Battle(audio, background, selection.selected)
+                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings)
                             audio.music('battle')
                             state = 'battle'
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
                     event.pos = display.logical_pos(event.pos)
-                    if state == 'pause':
+                    if state == 'settings':
+                        result = settings_menu.click(event.pos)
+                        if result == 'save':
+                            try:
+                                save_settings(settings_menu.settings)
+                            except OSError:
+                                settings_menu.error = 'Не удалось сохранить настройки'
+                            else:
+                                boss_settings = settings_menu.settings
+                                state = 'menu'
+                        elif result == 'back':
+                            state = 'menu'
+                    elif state == 'menu' and menu.settings_button.collidepoint(event.pos):
+                        settings_menu = BossSettingsMenu(boss_settings)
+                        state = 'settings'
+                    elif state == 'pause':
                         if pause_buttons[0].collidepoint(event.pos):
                             battle.resume_after(pygame.time.get_ticks() - pause_started)
                             audio.resume()
@@ -118,7 +154,7 @@ class App:
                         if result == 'back':
                             state = 'menu'
                         elif result == 'start':
-                            battle = Battle(audio, background, selection.selected)
+                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings)
                             audio.music('battle')
                             state = 'battle'
                     elif state in ('menu', 'winner') and play_button.collidepoint(event.pos):
@@ -143,6 +179,8 @@ class App:
                 if winner is not None:
                     audio.music('menu')
                     state = 'winner'
+            elif state == 'settings':
+                settings_menu.draw(screen, menu.background, display.logical_pos(pygame.mouse.get_pos()))
             elif state == 'selection':
                 selection.draw(screen, font, menu.selection_background)
             elif state == 'pause':

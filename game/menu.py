@@ -13,6 +13,7 @@ class Menu:
         self.button_font = pygame.font.Font(None, 39)
         self.key_font = pygame.font.Font(None, 16)
         self.play_button = pygame.Rect(400, 260, 200, 55)
+        self.settings_button = pygame.Rect(370, 365, 260, 48)
         self.background = self.load_background('main_menu_background.png')
         self.selection_background = self.load_background('menu_background.png')
 
@@ -92,6 +93,9 @@ class Menu:
         pygame.draw.rect(screen, (250, 184, 125), button, 2, border_radius=5)
         self.centered(screen, self.button_font, 'ИГРАТЬ', (255, 245, 229), button.center)
         self.centered(screen, self.small_font, 'ENTER — НАЧАТЬ', (226, 203, 189), (500, 338))
+        pygame.draw.rect(screen, (120, 55, 45) if self.settings_button.collidepoint(mouse_pos) else (54, 39, 43), self.settings_button, border_radius=5)
+        pygame.draw.rect(screen, (221, 163, 120), self.settings_button, 2, border_radius=5)
+        self.centered(screen, self.heading_font, 'НАСТРОЙКИ БОССА', (255, 238, 211), self.settings_button.center)
         self.centered(screen, self.text_font, 'Pygame — библиотека для создания игр на Python.',
                       (241, 227, 218), (500, 521))
         self.centered(screen, self.small_font, 'ESC — ВЫХОД ИЗ ИГРЫ', (235, 195, 180), (500, 560))
