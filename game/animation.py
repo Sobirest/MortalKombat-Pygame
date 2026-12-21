@@ -5,6 +5,21 @@ ACTIONS = ('idle', 'walk', 'jump', 'attack1', 'attack2', 'hurt', 'death', 'taunt
 
 
 def load_animations(character):
+    if character.id == 'ilin':
+        from .boss_sprites import BossSprites, FRAMES
+        sprites = BossSprites()
+        mapping = dict(idle='idle',walk='walk',jump='jump',attack1='slash',attack2='windup',hurt='hurt',death='defeated',taunt='cast')
+        size = character.sprite_size * character.scale
+        foot = (character.offset[0]*character.scale+character.hitbox[0]//2,
+                character.offset[1]*character.scale+character.hitbox[1])
+        result = {}
+        for action, pose in mapping.items():
+            result[action] = []
+            for index in range(len(FRAMES[pose])):
+                canvas = pygame.Surface((size,size),pygame.SRCALPHA)
+                sprites.draw(canvas,foot,pose,0,phase=index/len(FRAMES[pose]))
+                result[action].append(canvas)
+        return result
     # Отдельные PNG имеют приоритет над исходным спрайт-листом.
     sheet = None
     if character.sprite_sheet:

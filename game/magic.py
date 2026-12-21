@@ -29,11 +29,14 @@ SPELLS = {
     'player1': Spell('Огненный шар', 'fire', 30, 35, 3.0, (255, 115, 30), 520, 17, (85, 72)),
     'player2': Spell('Молния', 'lightning', 20, 40, 4.0, (95, 205, 255), 1250, 9, (202, 68), stun=0.7),
     'player3': Spell('Сфера тьмы', 'shadow', 40, 50, 5.0, (175, 80, 255), 410, 23, (154, 118), knockback=75),
+    'ilin': Spell('Разлом меча','swords',32,40,4.0,(255,205,105),540,20,(0,0)),
 }
 
 
 def gesture_anchor(fighter, spell):
     # Те же преобразования, что и при загрузке жеста и Fighter.draw.
+    if fighter.character.id=='ilin':
+        return (fighter.rect.centerx+(-48 if fighter.flip else 48),fighter.rect.centery)
     size = fighter.character.sprite_size * fighter.character.scale
     x = (89 + spell.anchor[0] / 2) * size / 256
     y = (49 + spell.anchor[1] / 2) * size / 256
@@ -69,7 +72,12 @@ class Projectile:
     def draw(self, surface):
         x, y = round(self.x), round(self.y)
         color, r = self.spell.color, self.spell.radius
-        if self.spell.kind == 'lightning':
+        if self.spell.kind == 'swords':
+            rect=pygame.Rect(x-25,y-38,50,76)
+            a,b=(-1.5,1.5) if self.direction>0 else (1.65,4.65)
+            pygame.draw.arc(surface,color,rect,a,b,8)
+            pygame.draw.arc(surface,(255,246,218),rect,a,b,3)
+        elif self.spell.kind == 'lightning':
             # Наращиваем след от пальца; в момент выпуска он не рисуется поверх руки.
             length = min(72, self.spell.speed * self.age)
             points = [(round(x - self.direction * length * i / 6), y + (0 if i in (0, 6) else round(math.sin(self.age * 40 + i * 3) * min(9, length / 8)))) for i in range(7)]
@@ -161,6 +169,8 @@ class MagicSystem:
             if target.health <= 0:
                 continue
             target.take_damage(shot.spell.damage)
+            if hasattr(fighters[shot.owner],'combat'):
+                fighters[shot.owner].combat.gain(18)
             target.magic_stun = max(target.magic_stun, shot.spell.stun)
             if shot.spell.knockback:
                 target.rect.x += shot.direction * shot.spell.knockback

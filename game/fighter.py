@@ -4,6 +4,7 @@ from .audio import FighterVoice, ShuffleBag
 from .settings import GRAVITY, GROUND, WIDTH
 from .magic import MANA_MAX
 from .arena_physics import supported, fall
+from .combat import CombatState, CONTROLS, pressed
 
 class Fighter:
     def __init__(self, player, character, x, sounds, audio=None):
@@ -45,6 +46,8 @@ class Fighter:
                 except (pygame.error, OSError):
                     continue
             audio.visual_cache[character.id] = (dict(self.animation.frames), dict(self.taunt_variants))
+        if character.id=='ilin':
+            self.taunt_variants['gesture']=(self.animation.frames['taunt'],None)
         if audio:
             # Старая анимация и каждый её ранее доступный голос образуют отдельный комплект.
             default_frames = self.taunt_variants['default'][0]
@@ -71,6 +74,8 @@ class Fighter:
         self.hurt = False
         self.cooldown = 0
         self.attack_type = 0
+        self.combat = CombatState()
+        self.victory = False
         self.flip = player == 2
 
     @property
@@ -114,10 +119,29 @@ class Fighter:
                 self.voice.play('taunt', now, sound=sound)
         return True
 
+    def celebrate(self):
+        self.victory = True
+        frames,sound=self.taunt_variants.get('gesture',self.taunt_variants['default'])
+        self.animation.frames['victory']=frames
+        self.animation.durations['victory']=self.character.taunt_frame_ms
+        if self.voice and sound is not None:
+            self.voice.play('taunt',sound=sound)
+
+    def prepare_guard(self, keys, enabled):
+        # Оба бойца получают состояние блока ещё до обработки первого удара.
+        self.combat.guard = (enabled and self.health>0 and self.grounded and
+                            not (self.hurt or self.attacking or self.taunting or self.magic_stun>0)
+                            and pressed(keys,CONTROLS[self.player][5]))
+
     def take_damage(self, damage):
         if self.health <= 0:
             return
+        blocked = self.combat.guard
+        damage = max(1, round(damage * .25)) if blocked and damage else damage
         self.health = max(0, self.health - damage)
+        self.combat.gain(round(damage * .7))
+        if blocked and self.health > 0:
+            return
         self.hurt = True
         self.taunting = self.magic_pending = False
         if self.voice:
@@ -125,23 +149,29 @@ class Fighter:
             self.voice.play('death' if self.health == 0 else 'hurt')
 
     def update(self, keys, target, enabled=True):
-        left, right, jump, attack1, attack2 = ((pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_r, pygame.K_t) if self.player == 1 else (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_o, pygame.K_p))
+        controls = CONTROLS[self.player]
+        left, right, jump, attack1, attack2, block = controls
+        can_act = enabled and self.health > 0 and not self.attacking and not self.hurt and not self.taunting and self.magic_stun <= 0
+        was_grounded = self.grounded
+        self.combat.begin(keys, controls, can_act, was_grounded)
         moving = False
         moved = False
-        if enabled and self.health > 0 and not self.attacking and not self.hurt and not self.taunting and self.magic_stun <= 0:
-            dx = (int(keys[right]) - int(keys[left])) * self.character.speed
+        if can_act and not self.combat.guard:
+            dx = (int(pressed(keys,right)) - int(pressed(keys,left))) * self.character.speed
+            if self.combat.dash_ticks:
+                dx = self.combat.dash_dir * self.character.speed * 3
             old_x = self.rect.x
             self.rect.x += dx
             self.rect.x = max(0, min(self.arena_width - self.rect.width, self.rect.x))
             moving = dx != 0
             moved = self.rect.x != old_x
-            if keys[jump] and self.grounded:
+            if pressed(keys,jump) and self.grounded:
                 if self.voice:
                     self.voice.stop_walk()
                     self.voice.play('jump')
                 self.velocity = -30
-            if not self.cooldown and (keys[attack1] or keys[attack2]):
-                self.attack_type = 1 if keys[attack1] else 2
+            if not self.cooldown and (pressed(keys,attack1) or pressed(keys,attack2)):
+                self.attack_type = 1 if pressed(keys,attack1) else 2
                 self.attacking = True
                 if self.voice:
                     self.voice.stop_walk()
@@ -151,14 +181,18 @@ class Fighter:
                     self.audio.play(sound)
                 self.flip = target.rect.centerx < self.rect.centerx
                 area = pygame.Rect(self.rect.centerx - (160 if self.flip else 0), self.rect.y, 160, self.rect.height)
+                self.combat.strike = (area, self.attack_type)
                 if area.colliderect(target.rect):
-                    target.take_damage(self.character.damage[self.attack_type - 1])
+                    damage = self.character.damage[self.attack_type - 1]
+                    combo = self.combat.landed_hit(self.attack_type)
+                    target.take_damage(damage + 25 if combo else damage)
         self.velocity = fall(self.rect, self.velocity, GRAVITY, self.ground, self.platforms)
+        self.combat.landed = not was_grounded and self.grounded
         self.flip = target.rect.centerx < self.rect.centerx
         self.cooldown = max(0, self.cooldown - 1)
         if self.hurt or self.health <= 0:
             self.taunting = False
-        action = ('death' if self.health <= 0 else 'hurt' if self.hurt else 'attack' + str(self.attack_type) if self.attacking else 'taunt' if self.taunting else 'jump' if not self.grounded else 'walk' if moving else 'idle')
+        action = ('death' if self.health <= 0 else 'hurt' if self.hurt else 'attack' + str(self.attack_type) if self.attacking else 'victory' if self.victory else 'taunt' if self.taunting else 'jump' if not self.grounded else 'walk' if moving else 'idle')
         self.animation.set(action)
         animation_finished = self.animation.update()
         if self.voice:
@@ -177,6 +211,12 @@ class Fighter:
             elif action in ('hurt', 'attack1', 'attack2'):
                 self.hurt = self.attacking = False
                 self.cooldown = 20
+
+    def visual_foot_x(self):
+        image=self.animation.image
+        bounds=image.get_bounding_rect(min_alpha=20)
+        center=image.get_width()-bounds.centerx if self.flip else bounds.centerx
+        return self.rect.x-self.character.offset[0]*self.character.scale+center
 
     def draw(self, screen):
         image = pygame.transform.flip(self.animation.image, self.flip, False)

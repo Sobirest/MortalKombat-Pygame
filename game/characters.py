@@ -41,3 +41,6 @@ CHARACTERS = {
         sprite_sheet=ASSETS / 'images' / 'shaggy' / 'Sprites' / 'shaggy.png',
         sprite_steps=(6, 5, 3, 6, 3, 2, 3)),
 }
+
+# Скрытый боец; обычный реестр не меняется.
+SECRET_ILIN = character('ilin', 'Ильин', health=240, damage=(23, 16), sounds=('sword.wav','sword.wav'))
