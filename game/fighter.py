@@ -2,6 +2,7 @@ import pygame
 from .animation import Animation, load_animations
 from .audio import FighterVoice, ShuffleBag
 from .settings import GRAVITY, GROUND, WIDTH
+from .magic import MANA_MAX
 
 class Fighter:
     def __init__(self, player, character, x, sounds, audio=None):
@@ -53,6 +54,11 @@ class Fighter:
                 self.taunt_bag = ShuffleBag(options)
                 audio.taunt_history[character.id] = self.taunt_bag
         self.taunting = False
+        self.active_taunt_variant = None
+        self.mana = MANA_MAX
+        self.magic_cooldown = 0.0
+        self.magic_stun = 0.0
+        self.magic_pending = False
         self.last_taunt = None
         self.animation.durations = dict(character.frame_ms, taunt=character.taunt_frame_ms)
         self.health = character.health
@@ -64,16 +70,20 @@ class Fighter:
         self.attack_type = 0
         self.flip = player == 2
 
-    def taunt(self):
+    def taunt(self, variant=None):
         now = pygame.time.get_ticks()
         if (self.health <= 0 or self.hurt or self.attacking or self.taunting
-                or self.rect.bottom < GROUND):
+                or self.magic_stun > 0 or self.rect.bottom < GROUND):
             return False
         if self.last_taunt is not None and now - self.last_taunt < self.character.taunt_cooldown_ms:
             return False
         if self.voice and self.voice.channel and self.audio.enabled and not self.voice.can_play('taunt', now):
             return False
-        variant = self.taunt_bag.next() if self.taunt_bag else 'default'
+        if variant is None:
+            variant = self.taunt_bag.next() if self.taunt_bag else 'default'
+        if variant not in self.taunt_variants:
+            return False
+        self.active_taunt_variant = variant
         frames, sound = self.taunt_variants[variant]
         self.animation.frames['taunt'] = frames
         duration = self.character.taunt_frame_ms
@@ -91,11 +101,21 @@ class Fighter:
                 self.voice.play('taunt', now, sound=sound)
         return True
 
+    def take_damage(self, damage):
+        if self.health <= 0:
+            return
+        self.health = max(0, self.health - damage)
+        self.hurt = True
+        self.taunting = self.magic_pending = False
+        if self.voice:
+            self.voice.stop_walk()
+            self.voice.play('death' if self.health == 0 else 'hurt')
+
     def update(self, keys, target, enabled=True):
         left, right, jump, attack1, attack2 = ((pygame.K_a, pygame.K_d, pygame.K_w, pygame.K_r, pygame.K_t) if self.player == 1 else (pygame.K_LEFT, pygame.K_RIGHT, pygame.K_UP, pygame.K_o, pygame.K_p))
         moving = False
         moved = False
-        if enabled and self.health > 0 and not self.attacking and not self.hurt and not self.taunting:
+        if enabled and self.health > 0 and not self.attacking and not self.hurt and not self.taunting and self.magic_stun <= 0:
             dx = (int(keys[right]) - int(keys[left])) * self.character.speed
             old_x = self.rect.x
             self.rect.x += dx
@@ -118,12 +138,7 @@ class Fighter:
                     self.audio.play(sound)
                 area = pygame.Rect(self.rect.centerx - (160 if self.flip else 0), self.rect.y, 160, self.rect.height)
                 if area.colliderect(target.rect):
-                    old_health = target.health
-                    target.health = max(0, target.health - self.character.damage[self.attack_type - 1])
-                    target.hurt = True
-                    if target.voice and target.health < old_health:
-                        target.voice.stop_walk()
-                        target.voice.play('death' if target.health == 0 else 'hurt')
+                    target.take_damage(self.character.damage[self.attack_type - 1])
         self.velocity += GRAVITY
         self.rect.y += self.velocity
         if self.rect.bottom >= GROUND:
