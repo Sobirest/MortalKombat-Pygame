@@ -79,11 +79,12 @@ class Menu:
         self.centered(screen, self.title_font, 'ИУК4-33Б', (255, 238, 211), (500, 55))
         pygame.draw.line(screen, (204, 84, 57), (385, 91), (615, 91), 3)
         self.centered(screen, self.heading_font, 'Гриша • Глеб • Егор', (242, 196, 171), (500, 115))
-        left = [('WASD', 'Движение'), ('R / T', 'Удары'), ('F', 'Провокация')]
-        right = [('ARROWS', 'Движение'), ('O / P', 'Удары'), ('L', 'Провокация')]
+        left = [('WASD', 'Движение / блок'), ('R / T', 'Удары / комбо'), ('F / G', 'Эмоция / магия'), ('B', 'Суперприём')]
+        right = [('ARROWS', 'Движение / блок'), ('O / P', 'Удары / комбо'), ('L / K', 'Эмоция / магия'), ('U', 'Суперприём')]
         self.panel(screen, pygame.Rect(20, 145, 280, 310), 'ИГРОК 1 — ЛЕВЫЙ БОЕЦ', left)
         self.panel(screen, pygame.Rect(700, 145, 280, 310), 'ИГРОК 2 — ПРАВЫЙ БОЕЦ', right)
-        screen.blit(self.small_font.render('W — прыжок, S не назначена', True, (210, 193, 181)), (35, 362))
+        screen.blit(self.small_font.render('Двойное A/D — рывок', True, (210, 193, 181)), (35, 395))
+        screen.blit(self.small_font.render('Двойная стрелка — рывок', True, (210, 193, 181)), (715, 395))
         hovered = self.play_button.collidepoint(mouse_pos)
         color = (125, 35, 30) if pressed else (196, 62, 45) if hovered else (153, 42, 35)
         shadow = self.play_button.move(0, 5)

@@ -32,6 +32,7 @@ class App:
         play_button = menu.play_button
         running = True
         held_taunts = set()
+        held_supers = set()
         boss_keys = {pygame.K_q, pygame.K_w, pygame.K_a}
         held_boss_keys = set()
         boss_latched = False
@@ -46,6 +47,7 @@ class App:
                     display.resize(event.size)
                 elif event.type == pygame.KEYUP:
                     held_taunts.discard(event.key)
+                    held_supers.discard(event.key)
                     held_boss_keys.discard(event.key)
                     if event.key in boss_keys:
                         boss_latched = False
@@ -72,6 +74,16 @@ class App:
                         settings_menu = BossSettingsMenu(boss_settings)
                         state = 'settings'
                         continue
+                    if state=='selection' and event.key==pygame.K_F3:
+                        selection.reveal_secret()
+                        continue
+                    if state=='battle' and event.key==pygame.K_F4:
+                        battle.easter_egg()
+                        continue
+                    if event.key in (pygame.K_b,pygame.K_u):
+                        if event.key not in held_supers and state=='battle':
+                            battle.super_attack(1 if event.key==pygame.K_b else 2)
+                        held_supers.add(event.key)
                     if event.key in (pygame.K_f, pygame.K_l, pygame.K_g, pygame.K_k):
                         if event.key not in held_taunts and state == 'battle':
                             player = 1 if event.key in (pygame.K_f, pygame.K_g) else 2
@@ -116,7 +128,7 @@ class App:
                             else:
                                 running = False
                         elif state == 'selection' and len(selection.selected) == 2:
-                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings)
+                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings, mode=selection.mode, map_id=selection.map_id)
                             audio.music('battle')
                             state = 'battle'
                 elif event.type == pygame.MOUSEBUTTONDOWN and event.button == 1:
@@ -154,7 +166,7 @@ class App:
                         if result == 'back':
                             state = 'menu'
                         elif result == 'start':
-                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings)
+                            battle = Battle(audio, background, selection.selected, boss_settings=boss_settings, mode=selection.mode, map_id=selection.map_id)
                             audio.music('battle')
                             state = 'battle'
                     elif state in ('menu', 'winner') and play_button.collidepoint(event.pos):
@@ -195,10 +207,15 @@ class App:
                     pygame.draw.rect(screen, color, rect, border_radius=5)
                     Menu.centered(screen, font, label, 'white', rect.center)
             elif state == 'winner':
-                menu.draw(screen, f'PLAYER {winner} WINS', ['PLAY AGAIN', 'ESC - quit'])
+                menu.draw(screen, f'ПОБЕДИТЕЛЬ: {winner}', ['Enter — новый бой', 'ESC — выход'])
                 pygame.draw.rect(screen, 'white', play_button, 2)
             else:
                 menu.draw_main(screen, display.logical_pos(pygame.mouse.get_pos()))
             display.present()
-            clock.tick(FPS)
+            slow=state=='battle' and battle is not None and (pygame.time.get_ticks()<battle.slow_until or (battle.encounter and battle.encounter.result and battle.encounter.elapsed-battle.encounter.finished_at<.45))
+            frame_ms=clock.tick(FPS//2 if slow else FPS)
+            if slow:
+                # Половинная частота физики и замедленные таймеры кадров анимаций.
+                for fighter in battle.fighters:
+                    fighter.animation.updated+=frame_ms//2
         pygame.quit()

@@ -7,7 +7,7 @@ from unittest.mock import patch
 import pygame
 from game.audio import Audio
 from game.battle import Battle
-from game.characters import CHARACTERS
+from game.characters import CHARACTERS, SECRET_ILIN
 from game.magic import SPELLS, MANA_MAX, Projectile, gesture_anchor
 
 
@@ -24,7 +24,7 @@ class MagicTests(unittest.TestCase):
 
     def battle(self, fighter_id):
         other = next(c for c in CHARACTERS.values() if c.id != fighter_id)
-        return Battle(self.audio, pygame.Surface((1000, 600)), (CHARACTERS[fighter_id], other))
+        return Battle(self.audio, pygame.Surface((1000, 600)), (SECRET_ILIN if fighter_id=='ilin' else CHARACTERS[fighter_id], other))
 
     def start(self, battle, magical=True):
         f = battle.fighters[0]
