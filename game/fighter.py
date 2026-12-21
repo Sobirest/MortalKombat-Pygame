@@ -3,9 +3,12 @@ from .animation import Animation, load_animations
 from .audio import FighterVoice, ShuffleBag
 from .settings import GRAVITY, GROUND, WIDTH
 from .magic import MANA_MAX
+from .arena_physics import supported, fall
 
 class Fighter:
     def __init__(self, player, character, x, sounds, audio=None):
+        self.arena_width, self.ground = WIDTH, GROUND
+        self.platforms = ()
         self.player = player
         self.character = character
         width, height = character.hitbox
@@ -70,10 +73,20 @@ class Fighter:
         self.attack_type = 0
         self.flip = player == 2
 
+    @property
+    def grounded(self):
+        return self.velocity >= 0 and supported(self.rect, self.ground, self.platforms)
+
+    def use_arena(self, width, ground, platforms, x):
+        self.arena_width, self.ground = width, ground
+        self.platforms = tuple(platforms)
+        self.rect.x, self.rect.bottom = x, ground
+        self.velocity = 0
+
     def taunt(self, variant=None):
         now = pygame.time.get_ticks()
         if (self.health <= 0 or self.hurt or self.attacking or self.taunting
-                or self.magic_stun > 0 or self.rect.bottom < GROUND):
+                or self.magic_stun > 0 or not self.grounded):
             return False
         if self.last_taunt is not None and now - self.last_taunt < self.character.taunt_cooldown_ms:
             return False
@@ -119,10 +132,10 @@ class Fighter:
             dx = (int(keys[right]) - int(keys[left])) * self.character.speed
             old_x = self.rect.x
             self.rect.x += dx
-            self.rect.clamp_ip(pygame.Rect(0, 0, WIDTH, GROUND))
+            self.rect.x = max(0, min(self.arena_width - self.rect.width, self.rect.x))
             moving = dx != 0
             moved = self.rect.x != old_x
-            if keys[jump] and self.rect.bottom >= GROUND:
+            if keys[jump] and self.grounded:
                 if self.voice:
                     self.voice.stop_walk()
                     self.voice.play('jump')
@@ -136,19 +149,16 @@ class Fighter:
                 sound = self.sounds[self.attack_type - 1]
                 if self.audio:
                     self.audio.play(sound)
+                self.flip = target.rect.centerx < self.rect.centerx
                 area = pygame.Rect(self.rect.centerx - (160 if self.flip else 0), self.rect.y, 160, self.rect.height)
                 if area.colliderect(target.rect):
                     target.take_damage(self.character.damage[self.attack_type - 1])
-        self.velocity += GRAVITY
-        self.rect.y += self.velocity
-        if self.rect.bottom >= GROUND:
-            self.rect.bottom = GROUND
-            self.velocity = 0
+        self.velocity = fall(self.rect, self.velocity, GRAVITY, self.ground, self.platforms)
         self.flip = target.rect.centerx < self.rect.centerx
         self.cooldown = max(0, self.cooldown - 1)
         if self.hurt or self.health <= 0:
             self.taunting = False
-        action = ('death' if self.health <= 0 else 'hurt' if self.hurt else 'attack' + str(self.attack_type) if self.attacking else 'taunt' if self.taunting else 'jump' if self.rect.bottom < GROUND else 'walk' if moving else 'idle')
+        action = ('death' if self.health <= 0 else 'hurt' if self.hurt else 'attack' + str(self.attack_type) if self.attacking else 'taunt' if self.taunting else 'jump' if not self.grounded else 'walk' if moving else 'idle')
         self.animation.set(action)
         animation_finished = self.animation.update()
         if self.voice:
